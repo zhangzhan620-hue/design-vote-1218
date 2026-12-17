@@ -159,7 +159,7 @@ function board(){
  </section></section>`
  }
  if(changed&&zoomed&&!end){$('.poster').classList.add('zoom');$('#qr').setAttribute('aria-pressed','true')}
- $('#total').textContent=num
+ $('.labels span').textContent=before?'组号':'排名';$('#total').textContent=num
  const high=Math.max(1,a[0].n)
  $('.list').innerHTML=a.map(v=>`<div data-team="${v.i}" class="row ${v.rank===1?'top':''} ${jump.includes(v)?'new':''}">
  <span class="rank">${before?pad(v.i+1):v.n?pad(v.rank):'—'}</span><div class="name">${mark(v.i)}<strong>${esc(v.name)}</strong></div>
@@ -261,7 +261,7 @@ async function sync(act='read',extra={}){
  if(act==='read'||updating)return
  if(act!=='login'&&(!connected||!data)){tip('正在连接，请稍后重试');return}
  updating=true;root.classList.add('pending')
- const original=data
+ if(act==='vote'&&$('#submit'))$('#submit').textContent='正在提交…'
  try{
   if(act==='login'){
     const result=await db.auth.signInWithToken(key)
@@ -298,7 +298,7 @@ async function sync(act='read',extra={}){
   if(act==='login'){auth=false;key='';panel();tip('未能进入控制台，请检查密钥和网络')}
   else tip('提交未确认，请刷新核对票数和投票状态')
  }finally{
-  updating=false;root.classList.remove('pending')
+  updating=false;root.classList.remove('pending');if(act==='vote')prev=''
   refresh()
  }
 }
