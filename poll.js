@@ -4,12 +4,7 @@ const mode=q.has('host')?'host':q.has('screen')?'screen':'vote',screen=mode==='s
 document.body.className=mode
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}}
 const set=(k,v)=>{try{localStorage.setItem(k,v)}catch{}}
-let access='',auth=false
-if(host){
- access=location.hash.slice(1)
- if(location.hash)history.replaceState(null,'',location.pathname+'?host')
- if(!access){try{access=sessionStorage.getItem('design-key')||''}catch{}}
-}
+if(host&&location.hash)history.replaceState(null,'',location.pathname+'?host')
 const esc=v=>String(v).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';')
 const pad=n=>String(n).padStart(2,'0')
 const status={ready:"尚未开始",open:"投票中",closed:"投票已截止"}
@@ -183,9 +178,8 @@ function board(){
 }
 
 function panel(){
- if(!auth)return
  const ready=data.phase==='ready',open=data.phase==='open'
- root.innerHTML=`<section class="panel"><div class="head"><h1>主持人控制台</h1><button id="exit">退出</button></div>
+ root.innerHTML=`<section class="panel"><div class="head"><h1>主持人控制台</h1></div>
  <div class="info"><div class="head">${badge()}<b>第 ${data.epoch} 轮 · ${total()} 票</b></div>
  <div class="tools"><a href="?screen" target="_blank" rel="noopener">打开投影大屏</a><a href="?vote" target="_blank" rel="noopener">预览手机投票</a></div>
  <button class="primary ${open?'stop':''}" data-act="${open?'close':'open'}">${open?'截止投票':ready?'开始投票':'继续本轮投票'}</button>
@@ -196,19 +190,19 @@ function panel(){
  ${ready?'<button class="primary">保存组名</button>':''}</form></section>`
 }
 function draw(force=false){
- const stamp=JSON.stringify([data,auth,selection])
+ const stamp=JSON.stringify([data,selection])
  if(!force&&stamp===prev)return
  prev=stamp
  if(host)panel();else if(screen)board();else ballot()
 }
-const config={"appId":"4d9f81c0-b9a7-4ea3-a73a-d979b66fa6d3","pid":"925cadef-9392-4066-acf2-e9f93c6c43b4"}
+const config={"appId":"a9109b6b-4f00-48b4-a55d-95f31ca994ed","pid":"925cadef-9392-4066-acf2-e9f93c6c43b4"}
 
 const db=instant.init({appId:config.appId})
 const pid=config.pid
 let connected=false,onlineOnce=false,snapshot,controller,ballots=[],round=0,unwatch,ballotId='',watchdog
 const query={polls:{$:{where:{id:pid}}}}
 function refresh(){
- if(!snapshot||updating||!connected||host&&!auth||round!==snapshot.epoch||!ballots)return
+ if(!snapshot||updating||!connected||round!==snapshot.epoch||!ballots)return
  const names=JSON.parse(snapshot.names),counts=names.map(()=>0)
  let mine=null
  for(const v of ballots){
@@ -267,7 +261,7 @@ async function sync(act='read',extra={}){
     if(phase!=='open'||data.mine!==null||!Number.isInteger(extra.pick))return
     op=db.tx.ballots[ballotId].update({epoch,rev,pick:extra.pick}).link({poll:pid})
    }else{
-    if(!host||!auth)return
+    if(!host)return
     const fields={rev:rev+1}
     if(act==='edit'){
       const list=extra.names.map(n=>n.trim())
@@ -306,15 +300,6 @@ root.addEventListener('click',async e=>{
  if(el.id==='full'){
  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{tip('请使用浏览器的全屏模式')}
  }
- if(el.id==='exit'){
-  auth=false
-  access=''
-  try{sessionStorage.removeItem('design-key')}catch{}
-  root.innerHTML='<div class="loading">已退出控制台</div>'
-  await db.auth.signOut({invalidateToken:false})
-  location.replace('?screen')
-  return
- }
  if(el.id==='csv'){
  const csv=['排名,组号,组名,票数,占比',...rows().map(v=>[v.rank,v.i+1,'"'+v.name.replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"',v.n,v.pct+'%'].join(',')),'合计,,,'+total()+',' ].join('\\r\\n'.replaceAll('\\r','\r').replaceAll('\\n','\n'))
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.download='最佳小组-第'+data.epoch+'轮.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
@@ -334,22 +319,4 @@ root.addEventListener('submit',e=>{
 })
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 window.addEventListener('online',()=>sync())
-async function openDesk(){
- const help=(retry)=>{
-  root.innerHTML='<section class="panel" id="entryHelp"><h1>主持人控制台</h1><p>'+(retry?'控制台暂时没有连上，请重试或重新打开主持人入口。':'请打开投票包里的「主持人入口.html」，或用手机扫包里的主持人二维码。')+'</p>'+(retry?'<button class="primary" id="connect">重新连接</button>':'')+'<a href="?screen">查看现场大屏</a></section>'
-  if(retry)$('#connect').onclick=openDesk
- }
- try{
-  root.innerHTML='<div class="loading">正在打开主持人控制台…</div>'
-  let user=await db.getAuth()
-  if(access&&user?.refresh_token!==access)user=(await db.auth.signInWithToken(access)).user
-  if(!user){help(false);return}
-  const settings=(await db.queryOnce(query)).data.polls[0]
-  if(!settings||user.id!==settings.owner){help(false);return}
-  try{if(access)sessionStorage.setItem('design-key',access)}catch{}
-  auth=true
-  watch(settings)
- }catch{help(true)}
-}
-if(host)openDesk()
 })()
