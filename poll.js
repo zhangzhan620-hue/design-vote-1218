@@ -4,10 +4,11 @@ const mode=q.has('host')?'host':q.has('screen')?'screen':'vote',screen=mode==='s
 document.body.className=mode
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}}
 const set=(k,v)=>{try{localStorage.setItem(k,v)}catch{}}
-let key='',auth=false
+let access='',auth=false
 if(host){
-  key=location.hash.slice(1)||sessionStorage.getItem('design-key')||''
-  if(location.hash)history.replaceState(null,'','?host')
+ access=location.hash.slice(1)
+ if(location.hash)history.replaceState(null,'',location.pathname+'?host')
+ if(!access){try{access=sessionStorage.getItem('design-key')||''}catch{}}
 }
 const esc=v=>String(v).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';')
 const pad=n=>String(n).padStart(2,'0')
@@ -182,10 +183,7 @@ function board(){
 }
 
 function panel(){
- if(!auth){
- root.innerHTML=`<section class="panel"><h1>主持人控制台</h1><form id="login"><label>主持人密钥<input type="password" required autocomplete="current-password" name="key"></label><button class="primary">进入控制台</button></form></section>`
- return
- }
+ if(!auth)return
  const ready=data.phase==='ready',open=data.phase==='open'
  root.innerHTML=`<section class="panel"><div class="head"><h1>主持人控制台</h1><button id="exit">退出</button></div>
  <div class="info"><div class="head">${badge()}<b>第 ${data.epoch} 轮 · ${total()} 票</b></div>
@@ -243,7 +241,7 @@ function watch(p){
  refresh()
 }
 function loadingError(){
- if(!data&&!$('#login'))root.innerHTML='<div class="loading">暂时连不上计票服务。<br>请在手机浏览器中打开，或切换网络后重试。<br><br><button id="retry" style="padding:12px 24px;background:#ff5018">重新连接</button></div>'
+ if(!data&&!$('#entryHelp'))root.innerHTML='<div class="loading">暂时连不上计票服务。<br>请在手机浏览器中打开，或切换网络后重试。<br><br><button id="retry" style="padding:12px 24px;background:#ff5018">重新连接</button></div>'
 }
 db.subscribeConnectionStatus(s=>{
  connected=s==='authenticated'
@@ -259,18 +257,10 @@ db.subscribeQuery(query,r=>{
 setTimeout(loadingError,14000)
 async function sync(act='read',extra={}){
  if(act==='read'||updating)return
- if(act!=='login'&&(!connected||!data)){tip('正在连接，请稍后重试');return}
+ if(!connected||!data){tip('正在连接，请稍后重试');return}
  updating=true;root.classList.add('pending')
  if(act==='vote'&&$('#submit'))$('#submit').textContent='正在提交…'
  try{
-  if(act==='login'){
-    const result=await db.auth.signInWithToken(key)
-    const {data:settings}=await db.queryOnce(query)
-    if(!settings.polls[0]||result.user?.id!==settings.polls[0].owner)throw Error('bad-key')
-    auth=true
-    sessionStorage.setItem('design-key',key)
-    watch(settings.polls[0])
-  }else{
    const {epoch,rev,phase}=data
    let op
    if(act==='vote'){
@@ -293,10 +283,8 @@ async function sync(act='read',extra={}){
    if(result.status!=='synced'){tip('等待服务器确认，请保持页面开启');return}
    if(act==='vote')tip('投票成功')
    if(act==='edit')tip('组名已保存')
-  }
  }catch(e){
-  if(act==='login'){auth=false;key='';panel();tip('未能进入控制台，请检查密钥和网络')}
-  else tip('提交未确认，请刷新核对票数和投票状态')
+  tip('提交未确认，请刷新核对票数和投票状态')
  }finally{
   updating=false;root.classList.remove('pending');if(act==='vote')prev=''
   refresh()
@@ -318,7 +306,15 @@ root.addEventListener('click',async e=>{
  if(el.id==='full'){
  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{tip('请使用浏览器的全屏模式')}
  }
- if(el.id==='exit'){auth=false;key='';sessionStorage.removeItem('design-key');panel();await db.auth.signOut({invalidateToken:false});return}
+ if(el.id==='exit'){
+  auth=false
+  access=''
+  try{sessionStorage.removeItem('design-key')}catch{}
+  root.innerHTML='<div class="loading">已退出控制台</div>'
+  await db.auth.signOut({invalidateToken:false})
+  location.replace('?screen')
+  return
+ }
  if(el.id==='csv'){
  const csv=['排名,组号,组名,票数,占比',...rows().map(v=>[v.rank,v.i+1,'"'+v.name.replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"',v.n,v.pct+'%'].join(',')),'合计,,,'+total()+',' ].join('\\r\\n'.replaceAll('\\r','\r').replaceAll('\\n','\n'))
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.download='最佳小组-第'+data.epoch+'轮.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
@@ -334,10 +330,26 @@ root.addEventListener('click',async e=>{
 root.addEventListener('submit',e=>{
  e.preventDefault()
  const fields=new FormData(e.target)
- if(e.target.id==='login'){key=fields.get('key').trim();sync('login')}
- else sync('edit',{names:fields.getAll('team')})
+ if(e.target.id==='groups')sync('edit',{names:fields.getAll('team')})
 })
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 window.addEventListener('online',()=>sync())
-if(host){if(key)sync('login');else panel()}
+async function openDesk(){
+ const help=(retry)=>{
+  root.innerHTML='<section class="panel" id="entryHelp"><h1>主持人控制台</h1><p>'+(retry?'控制台暂时没有连上，请重试或重新打开主持人入口。':'请打开投票包里的「主持人入口.html」，或用手机扫包里的主持人二维码。')+'</p>'+(retry?'<button class="primary" id="connect">重新连接</button>':'')+'<a href="?screen">查看现场大屏</a></section>'
+  if(retry)$('#connect').onclick=openDesk
+ }
+ try{
+  root.innerHTML='<div class="loading">正在打开主持人控制台…</div>'
+  let user=await db.getAuth()
+  if(access&&user?.refresh_token!==access)user=(await db.auth.signInWithToken(access)).user
+  if(!user){help(false);return}
+  const settings=(await db.queryOnce(query)).data.polls[0]
+  if(!settings||user.id!==settings.owner){help(false);return}
+  try{if(access)sessionStorage.setItem('design-key',access)}catch{}
+  auth=true
+  watch(settings)
+ }catch{help(true)}
+}
+if(host)openDesk()
 })()
